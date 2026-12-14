@@ -52,13 +52,13 @@ jobs:
 
       - name: Build ${{ matrix.package }}
         run: |
-          mkdir -p /tmp/pkgout
-          chown builder:builder /tmp/pkgout
+          mkdir -p /tmp/pkgout /tmp/yay-build
+          chown builder:builder /tmp/pkgout /tmp/yay-build
           su - builder -c '
             export PKGDEST=/tmp/pkgout
             yay -S --noconfirm --needed --builddir /tmp/yay-build ${{ matrix.package }}
           '
-          find /home/builder/.cache/yay -name "*.pkg.tar.zst" -exec cp -n {} /tmp/pkgout/ \; || true
+          find /tmp/yay-build /home/builder/.cache/yay -name "*.pkg.tar.zst" -exec cp -n {} /tmp/pkgout/ \; || true
           ls -la /tmp/pkgout
 
       - name: Upload built packages
