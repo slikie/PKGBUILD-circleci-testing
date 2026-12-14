@@ -1,5 +1,24 @@
-# Arch Linux PKGBUILD testing on CircleCI
+# Arch Linux AUR Package Builder
 
-[![CircleCI](https://circleci.com/gh/dmp1ce/PKGBUILD-circleci-testing.svg?style=svg)](https://circleci.com/gh/dmp1ce/PKGBUILD-circleci-testing)
+Automated GitHub Actions workflow that builds AUR packages listed in `packages.txt` and publishes them as a custom `pacman` repository via GitHub Releases.
 
-CircleCI instructions on how to build a variety of PKGBUILDs I maintain.
+## Managing Packages
+
+Edit [`packages.txt`](packages.txt) (one AUR package name per line; `#` comments and blank lines are ignored) and push to trigger a build.
+
+## Usage in Arch Linux
+
+Add the following to `/etc/pacman.conf`:
+
+```ini
+[myrepo]
+SigLevel = Optional TrustAll
+Server = https://github.com/slikie/PKGBUILD-circleci-testing/releases/download/repo-latest
+```
+
+Then sync and install:
+
+```bash
+sudo pacman -Syu
+sudo pacman -S videoduplicatefinder-webui mailspring-bin command-code-desktop dotool
+```

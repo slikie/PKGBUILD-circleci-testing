@@ -1,0 +1,104 @@
+name: Build AUR Repo
+
+on:
+  push:
+    paths:
+      - 'packages.txt'
+  schedule:
+    - cron: '0 4 * * *' # Daily at 04:00 UTC
+  workflow_dispatch:
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.set-matrix.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read packages.txt
+        id: set-matrix
+        run: |
+          JSON=$(grep -vE '^\s*(#|$)' packages.txt \
+            | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' \
+            | jq -R -s -c 'split("\n") | map(select(length > 0))')
+          echo "packages=$JSON" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.prepare.outputs.packages) }}
+
+    steps:
+      - name: Update system and install dependencies
+        run: |
+          pacman -Syu --noconfirm git sudo
+          useradd -m builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+
+      - name: Install yay-bin
+        run: |
+          su - builder -c '
+            git clone https://aur.archlinux.org/yay-bin.git /tmp/yay-bin
+            cd /tmp/yay-bin
+            makepkg -si --noconfirm
+          '
+
+      - name: Build ${{ matrix.package }}
+        run: |
+          mkdir -p /tmp/pkgout
+          chown builder:builder /tmp/pkgout
+          su - builder -c '
+            export PKGDEST=/tmp/pkgout
+            yay -S --noconfirm --needed --builddir /tmp/yay-build ${{ matrix.package }}
+          '
+          find /home/builder/.cache/yay -name "*.pkg.tar.zst" -exec cp -n {} /tmp/pkgout/ \; || true
+          ls -la /tmp/pkgout
+
+      - name: Upload built packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkgs-${{ matrix.package }}
+          path: /tmp/pkgout/*.pkg.tar.zst
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, build]
+    if: always() && needs.prepare.outputs.packages != '[]' && (needs.build.result == 'success' || needs.build.result == 'failure')
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download all built packages
+        uses: actions/download-artifact@v4
+        with:
+          path: repo
+          merge-multiple: true
+
+      - name: Generate pacman repo database
+        run: |
+          mkdir -p repo
+          cd repo
+          rm -f *-debug-*.pkg.tar.zst
+          if ! compgen -G "*.pkg.tar.zst" > /dev/null; then
+            echo "No built packages found to publish."
+            exit 1
+          fi
+          repo-add myrepo.db.tar.gz *.pkg.tar.zst
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: repo-latest
+          name: Custom AUR Repository
+          files: repo/*
+          make_latest: true

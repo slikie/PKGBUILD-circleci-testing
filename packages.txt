@@ -1,0 +1,4 @@
+videoduplicatefinder-webui
+mailspring-bin
+command-code-desktop
+dotool
